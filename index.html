@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ornament Lettering Designer</title>
+<meta name="claude:search" content="A lettering designer for round wooden Christmas ornaments. Type a name or phrase, pick a script font, and it fits the words inside a circle, joins the letters into one connected piece and exports a real-size SVG for laser cutting or engraving. Words can be dragged, resized, rotated and curved around the circle.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.17/paper-core.min.js"></script>
+<style>
+:root{
+  --bg:#f5f0e8; --panel:#fffdf9; --line:#e2d8c8; --ink:#2b2118; --muted:#7a6a58;
+  --accent:#2f5d50; --accent-soft:#e3eee9; --warn:#b3412f; --warn-soft:#f8e4df;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr) 310px;height:100vh}
+.side{background:var(--panel);overflow-y:auto;padding:16px 16px 28px}
+.side.left{border-right:1px solid var(--line)}
+.side.right{border-left:1px solid var(--line)}
+h1{font-size:17px;margin:0 0 2px;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+section{padding:14px 0;border-top:1px solid var(--line)}
+section:first-of-type{border-top:0;padding-top:4px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:0 0 9px;font-weight:650}
+label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:7px 0}
+label.row>span{flex:1}
+label.check{display:flex;gap:8px;align-items:flex-start;margin:7px 0;cursor:pointer}
+label.check input{margin-top:3px;accent-color:var(--accent)}
+.hint{color:var(--muted);font-size:12px;margin:5px 0 0}
+textarea,input[type=number],select{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+textarea{width:100%;resize:vertical;min-height:62px;font-size:16px}
+input[type=number]{width:78px}
+textarea:focus,input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
+.slider{margin:9px 0}
+.slider .top{display:flex;justify-content:space-between}
+.slider output{color:var(--muted);font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.chips button{font:inherit;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:99px;padding:2px 9px;cursor:pointer;color:var(--ink)}
+.chips button:hover{border-color:var(--accent);color:var(--accent)}
+.seg{display:flex;background:#efe7da;border-radius:8px;padding:3px;gap:3px}
+.seg button{flex:1;font:inherit;font-size:12.5px;border:0;background:transparent;border-radius:6px;padding:5px 4px;cursor:pointer;color:var(--ink)}
+.seg button.on{background:#fff;box-shadow:0 1px 2px rgba(60,40,20,.18);font-weight:600}
+.seg.small{width:96px;flex:none}
+.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 11px;cursor:pointer;color:var(--ink)}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;width:100%;padding:10px}
+.btn.primary:hover{filter:brightness(1.08)}
+.btnrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.btnrow .btn{font-size:12.5px;padding:5px 9px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tile{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 6px 4px;cursor:pointer;text-align:center;font:inherit;color:var(--ink);min-height:62px}
+.tile svg{width:100%;height:30px;display:block}
+.tile svg path{fill:var(--ink)}
+.tile small{display:block;font-size:10.5px;color:var(--muted);line-height:1.25;margin-top:2px}
+.tile b{font-size:11.5px;font-weight:600}
+.tile.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+.tile.loading svg{opacity:.2}
+.main{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;min-width:0;min-height:0;gap:10px}
+.stagewrap{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+#stage{max-width:100%;max-height:100%;aspect-ratio:1;height:100%;touch-action:none;user-select:none}
+#live path,#live rect,#live circle{pointer-events:none}
+#stage.dirty #welded,#stage.dirty #sticks{display:none}
+#stage:not(.dirty) #live{display:none}
+.hit{fill:transparent;cursor:move}
+.selbox{fill:none;stroke:var(--accent)}
+.handle{fill:#fff;stroke:var(--accent);cursor:grab}
+.handle.scale{cursor:nwse-resize}
+.status{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:4px 12px;font-size:13px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.status.warn{background:var(--warn-soft);color:var(--warn)}
+.status.neutral{background:#efe7da;color:var(--muted)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;font-size:12.5px;color:var(--muted);text-align:center}
+.bar a{color:var(--accent);cursor:pointer;text-decoration:underline}
+.empty{color:var(--muted);font-size:13px}
+.hide{display:none!important}
+@media (max-width:1050px){
+  .app{grid-template-columns:1fr;height:auto}
+  .main{order:-1;height:92vw;max-height:620px}
+  .side{border:0;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<aside class="side left">
+  <h1>Ornament Lettering Designer</h1>
+  <p class="sub">Type a name, get a design that fits your wood round.</p>
+
+  <section>
+    <h2>Words</h2>
+    <textarea id="txt" spellcheck="false" placeholder="Prince of Peace"></textarea>
+    <label class="row"><span>Line breaks</span>
+      <select id="breaks"><option value="auto">Chosen for me</option><option value="word">Every word on its own line</option><option value="free">Every word separate, I'll place them</option></select></label>
+    <p class="hint" id="breaksHint"></p>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section>
+    <h2>Ornament</h2>
+    <label class="row"><span>Usable diameter (inside the bark)</span>
+      <input type="number" id="dia" step="0.05" min="0.5"></label>
+    <label class="row"><span>Safety margin from edge</span>
+      <input type="number" id="margin" step="0.01" min="0"></label>
+    <label class="row"><span>Units</span>
+      <div class="seg small" data-key="unit"><button data-v="in">in</button><button data-v="mm">mm</button></div></label>
+  </section>
+
+  <section>
+    <h2>Made by</h2>
+    <div class="seg" data-key="mode"><button data-v="cut">Cut-out piece</button><button data-v="engrave">Engraving</button></div>
+    <p class="hint" id="modeHint"></p>
+  </section>
+
+  <section>
+    <h2>Font</h2>
+    <div class="tiles" id="tiles"></div>
+    <div class="btnrow"><button class="btn" id="fontBtn">Use my own font file…</button></div>
+    <input type="file" id="fontFile" accept=".ttf,.otf,.woff" class="hide">
+    <p class="hint" id="fontMsg"></p>
+  </section>
+</aside>
+
+<main class="main">
+  <div class="bar"><span class="status neutral" id="status">Loading font…</span><span id="dims"></span></div>
+  <div class="stagewrap">
+    <svg id="stage" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="rough" x="-15%" y="-15%" width="130%" height="130%">
+          <feTurbulence id="turb" type="fractalNoise" baseFrequency="0.15" numOctaves="3" seed="7"/>
+          <feDisplacementMap id="disp" in="SourceGraphic" scale="3"/>
+        </filter>
+        <radialGradient id="face" cx="45%" cy="42%" r="65%">
+          <stop offset="0" stop-color="#efdcb8"/><stop offset="1" stop-color="#dcc296"/>
+        </radialGradient>
+        <filter id="lift" x="-10%" y="-10%" width="120%" height="120%">
+          <feDropShadow id="shadow" dx="0.25" dy="0.45" stdDeviation="0.35" flood-color="#2b1a0c" flood-opacity=".45"/>
+        </filter>
+      </defs>
+      <circle id="bark" fill="#4b3525" filter="url(#rough)"/>
+      <circle id="faceC" fill="url(#face)"/>
+      <g id="grain" fill="none" stroke="#b08a5a" opacity=".22"></g>
+      <circle id="safe" fill="none" stroke="#8a6a44" opacity=".55"/>
+      <line id="guide" stroke="#2f5d50" opacity="0"/>
+      <g id="live"></g>
+      <path id="welded" fill-rule="evenodd"/>
+      <g id="sticks" fill="#e0662f"></g>
+      <g id="hits"></g>
+      <g id="selUI"></g>
+    </svg>
+  </div>
+  <div class="bar" id="autoBar"></div>
+</main>
+
+<aside class="side right">
+  <section>
+    <h2>Layout</h2>
+    <div class="seg" data-key="style">
+      <button data-v="stack">Stacked</button><button data-v="rainbow">Rainbow</button>
+      <button data-v="archTop">Arch top</button><button data-v="archBoth">Arch both</button>
+    </div>
+    <div class="slider" id="rainbowRow"><div class="top"><span>Rainbow curve</span><output id="rainbowBendO"></output></div>
+      <input type="range" id="rainbowBend" min="0" max="200" step="2"></div>
+    <label class="row" style="margin-top:10px"><span>Line sizes</span>
+      <select id="sizing"><option value="balanced">Balanced (short words bigger)</option><option value="same">All the same</option></select></label>
+    <div id="lineScales"></div>
+    <div class="slider" id="lineGapRow"><div class="top"><span>Line spacing</span><output id="lineGapO"></output></div>
+      <input type="range" id="lineGap" min="-35" max="40" step="1"></div>
+    <div class="slider"><div class="top"><span>Letter spacing</span><output id="trackO"></output></div>
+      <input type="range" id="track" min="-15" max="20" step="0.5"></div>
+    <p class="hint" id="trackHint">Letters can be squeezed as far as you like, but only loosened until they are about to stop touching.</p>
+    <div id="tuckRows">
+      <div class="slider"><div class="top"><span>Lines tuck into each other</span><output id="overlapO"></output></div>
+        <input type="range" id="overlap" min="0" max="30" step="0.5"></div>
+      <div class="slider"><div class="top"><span>Words on one line tuck together</span><output id="overlapWO"></output></div>
+        <input type="range" id="overlapW" min="0" max="30" step="0.5"></div>
+      <p class="hint">Higher pulls them closer. To leave real gaps, untick "Slide letters, words and lines together" below.</p>
+    </div>
+    <div class="slider" id="wordGapRow"><div class="top"><span>Gap between words</span><output id="wordGapO"></output></div>
+      <input type="range" id="wordGap" min="0" max="150" step="5"></div>
+  </section>
+
+  <section>
+    <h2>Selected item</h2>
+    <p class="empty" id="selNone">Click a line on the ornament to move, resize, rotate or curve it. Arrow keys nudge.</p>
+    <div id="selText" class="hide">
+      <div class="slider"><div class="top"><span>Size</span><output id="oSizeO"></output></div>
+        <input type="range" id="oSize" min="2" max="120" step="0.1"></div>
+      <div class="slider"><div class="top"><span>Curve</span><output id="oBendO"></output></div>
+        <input type="range" id="oBend" min="-330" max="330" step="1"></div>
+      <div class="slider"><div class="top"><span>Rotate</span><output id="oRotO"></output></div>
+        <input type="range" id="oRot" min="-180" max="180" step="1"></div>
+      <div class="slider"><div class="top"><span>Letter spacing</span><output id="oTrackO"></output></div>
+        <input type="range" id="oTrack" min="-12" max="25" step="0.5"></div>
+      <div class="btnrow">
+        <button class="btn" id="hugTop">Wrap top edge</button>
+        <button class="btn" id="hugBot">Wrap bottom edge</button>
+        <button class="btn" id="straight">Straighten</button>
+        <button class="btn" id="centerX">Center ↔</button>
+        <button class="btn" id="centerY">Center ↕</button>
+      </div>
+      <div id="kernRows"></div>
+    </div>
+    <div id="selBar" class="hide">
+      <div class="slider"><div class="top"><span>Length</span><output id="bLenO"></output></div>
+        <input type="range" id="bLen" min="1" max="60" step="0.1"></div>
+      <div class="slider"><div class="top"><span>Thickness</span><output id="bThO"></output></div>
+        <input type="range" id="bTh" min="0.3" max="5" step="0.1"></div>
+      <div class="slider"><div class="top"><span>Rotate</span><output id="bRotO"></output></div>
+        <input type="range" id="bRot" min="-180" max="180" step="1"></div>
+      <div class="btnrow"><button class="btn" id="delBar">Delete stick</button></div>
+    </div>
+  </section>
+
+  <section id="connect">
+    <h2>Keep it in one piece</h2>
+    <label class="check"><input type="checkbox" id="touch"><span>Slide letters, words and lines together until they touch <span class="hint" style="display:block;margin:0">No sticks between words. Applies when the design is auto-fitted.</span></span></label>
+    <label class="check"><input type="checkbox" id="autoBridge"><span>Add a small stick to anything still loose <span class="hint" style="display:block;margin:0">Mainly the dots on i and j.</span></span></label>
+    <label class="row"><span>Stick thickness (mm)</span><input type="number" id="stickT" step="0.1" min="0.3" max="5"></label>
+    <label class="check"><input type="checkbox" id="showSticks"><span>Highlight the sticks in orange</span></label>
+    <label class="check"><input type="checkbox" id="ring"><span>Add a thin outer ring to hold everything</span></label>
+    <label class="row"><span>Ring thickness (mm)</span><input type="number" id="ringT" step="0.1" min="0.5" max="10"></label>
+    <div class="btnrow"><button class="btn" id="addBar">+ Add a stick by hand</button></div>
+  </section>
+
+  <section>
+    <h2>Export</h2>
+    <button class="btn primary" id="export">Download SVG</button>
+    <div class="btnrow"><button class="btn" id="copy">Copy SVG code</button></div>
+    <p class="hint" id="exportHint"></p>
+    <div id="svgPanel" class="hide">
+      <p class="hint" style="color:var(--ink);margin-top:10px"><b>This browser can't save the file directly.</b> To save it yourself:</p>
+      <ol class="hint" style="padding-left:18px;margin:6px 0">
+        <li>Press <b>Copy SVG code</b> below.</li>
+        <li>Open Notepad (or any plain-text editor) and paste.</li>
+        <li>Choose File → Save As, set "Save as type" to <b>All files</b>, and name it <b id="svgName">ornament.svg</b>.</li>
+        <li>Open that file in xTool Creative Space.</li>
+      </ol>
+      <textarea id="svgText" readonly rows="5" style="font:12px/1.4 ui-monospace,Consolas,monospace;min-height:0"></textarea>
+      <div class="btnrow"><button class="btn primary" id="svgCopy" style="width:auto;padding:7px 14px">Copy SVG code</button><button class="btn" id="svgClose">Close</button></div>
+    </div>
+  </section>
+</aside>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const stage = $('stage');
+
+const FONTS = [
+  {key:'pacifico',       name:'Pacifico',       note:'bold & round · best for cutting', file:'latin-400-normal'},
+  {key:'lobster',        name:'Lobster',        note:'bold · sturdy joins',             file:'latin-400-normal'},
+  {key:'leckerli-one',   name:'Leckerli One',   note:'chunky · very sturdy',            file:'latin-400-normal'},
+  {key:'grand-hotel',    name:'Grand Hotel',    note:'classic · medium weight',         file:'latin-400-normal'},
+  {key:'yellowtail',     name:'Yellowtail',     note:'retro brush · medium',            file:'latin-400-normal'},
+  {key:'kaushan-script', name:'Kaushan Script', note:'brushy · medium',                 file:'latin-400-normal'},
+  {key:'dancing-script', name:'Dancing Script', note:'friendly · bold weight',          file:'latin-700-normal'},
+  {key:'cookie',         name:'Cookie',         note:'sweet · light-medium',            file:'latin-400-normal'},
+  {key:'great-vibes',    name:'Great Vibes',    note:'elegant · thin, best engraved',   file:'latin-400-normal'},
+  {key:'allura',         name:'Allura',         note:'formal · thin, best engraved',    file:'latin-400-normal'},
+  {key:'norican',        name:'Norican',        note:'bold · every letter joins',       file:'latin-400-normal'},
+  {key:'damion',         name:'Damion',         note:'medium · nearly all join',        file:'latin-400-normal'},
+  {key:'seaweed-script', name:'Seaweed Script', note:'bold & playful · nearly all join', file:'latin-400-normal'},
+  {key:'yesteryear',     name:'Yesteryear',     note:'retro · every letter joins',      file:'latin-400-normal'},
+  {key:'lobster-two',    name:'Lobster Two',    note:'lighter Lobster · most join',     file:'latin-700-normal'},
+];
+const NAMES = ['Emmanuel','Prince of Peace','Wonderful Counselor','Lamb of God','King of Kings','Light of the World',
+  'Savior','Messiah','Mighty God','Good Shepherd','Redeemer','Alpha and Omega','Bread of Life','Jesus'];
+const fonts = {};
+let curFont = null;
+
+const S = {
+  unit:'in', diameter:76.2, margin:3.8, mode:'cut', fontKey:'lobster',
+  style:'stack', sizing:'balanced', lineGap:-8, wordGap:55,
+  touch:true, overlap:4, overlapW:4, track:0, rainbowBend:48, breaks:'auto', lineScale:{}, kern:{}, natural:true, tuck:6.5, joinH:8, autoBridge:true, stickT:1.0, showSticks:false, ring:false, ringT:1.5,
+  text:'Prince of Peace',
+  objs:[], sel:-1, auto:true, welded:null
+};
+const SAVE_KEYS = ['unit','diameter','margin','mode','fontKey','style','sizing','lineGap','wordGap','autoBridge','stickT','showSticks','ring','ringT','text','touch','overlap','rainbowBend','breaks','overlapW','track'];
+function save(){ try{ const o={}; SAVE_KEYS.forEach(k=>o[k]=S[k]); localStorage.setItem('ornamentDesigner.v1', JSON.stringify(o)); }catch(e){} }
+function restore(){ try{ const o=JSON.parse(localStorage.getItem('ornamentDesigner.v1')||'null'); if(o) SAVE_KEYS.forEach(k=>{ if(k in o) S[k]=o[k]; }); }catch(e){} }
+
+/* ---------- geometry of one line of text ---------- */
+const lineCache = new Map();
+function hull(flat){
+  const p=[]; for(let i=0;i<flat.length;i+=2) p.push([flat[i],flat[i+1]]);
+  if(p.length<3) return p;
+  p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[]; for(const q of p){ while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],q)<=0) lo.pop(); lo.push(q); }
+  const up=[]; for(let i=p.length-1;i>=0;i--){ const q=p[i]; while(up.length>=2&&cr(up[up.length-2],up[up.length-1],q)<=0) up.pop(); up.push(q); }
+  lo.pop(); up.pop(); return lo.concat(up);
+}
+// Per-glyph outline info: flattened contours, which contours are the letter's main body (dots and
+// accents are left out), and left/right edge profiles used to slide letters together until they touch.
+const NB=300, glyphCache=new Map();
+function glyphInfo(g){
+  const key=S.fontKey+'|'+g.index; let G=glyphCache.get(key); if(G) return G;
+  if(glyphCache.size>4000) glyphCache.clear();
+  const cmds=g.index!==0?g.getPath(0,0,100).commands:[];
+  const contours=[]; let cur=null, cx=0, cy=0;
+  const seg=(x,y)=>{ const n=Math.max(1,Math.ceil(Math.max(Math.abs(x-cx),Math.abs(y-cy))/1.5));
+    for(let k=1;k<=n;k++) cur.push(cx+(x-cx)*k/n, cy+(y-cy)*k/n); cx=x; cy=y; };
+  for(const c of cmds){
+    if(c.type==='M'){ cur=[c.x,c.y]; contours.push(cur); cx=c.x; cy=c.y; }
+    else if(!cur) continue;
+    else if(c.type==='L') seg(c.x,c.y);
+    else if(c.type==='Q'){ const x0=cx,y0=cy; for(let i=1;i<=8;i++){ const t=i/8,u=1-t; seg(u*u*x0+2*u*t*c.x1+t*t*c.x, u*u*y0+2*u*t*c.y1+t*t*c.y); } }
+    else if(c.type==='C'){ const x0=cx,y0=cy; for(let i=1;i<=10;i++){ const t=i/10,u=1-t;
+      seg(u*u*u*x0+3*u*u*t*c.x1+3*u*t*t*c.x2+t*t*t*c.x, u*u*u*y0+3*u*u*t*c.y1+3*u*t*t*c.y2+t*t*t*c.y); } }
+    else if(c.type==='Z') seg(cur[0],cur[1]);
+  }
+  const boxes=contours.map(P=>{ let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for(let i=0;i<P.length;i+=2){ x0=Math.min(x0,P[i]); x1=Math.max(x1,P[i]); y0=Math.min(y0,P[i+1]); y1=Math.max(y1,P[i+1]); }
+    return {x0,y0,x1,y1,a:(x1-x0)*(y1-y0)}; });
+  let asc=0, desc=0, mi=-1;
+  boxes.forEach((b,i)=>{ asc=Math.max(asc,-b.y0); desc=Math.max(desc,b.y1); if(mi<0||b.a>boxes[mi].a) mi=i; });
+  const main=[];
+  if(mi>=0){ const m=boxes[mi]; boxes.forEach((b,i)=>{ if(b.x0<=m.x1&&b.x1>=m.x0&&b.y0<=m.y1&&b.y1>=m.y0) main.push(contours[i]); }); }
+  const minX=new Float32Array(NB).fill(Infinity), maxX=new Float32Array(NB).fill(-Infinity);
+  for(const P of main) for(let i=0;i<P.length;i+=2){ const b=Math.min(NB-1,Math.max(0,(P[i+1]+200)/2|0)); if(P[i]<minX[b]) minX[b]=P[i]; if(P[i]>maxX[b]) maxX[b]=P[i]; }
+  G={cmds,main,minX,maxX,asc,desc}; glyphCache.set(key,G); return G;
+}
+// Returns the line's outline in "100 units per em" coordinates, origin at the middle of the baseline.
+function buildLine(text, bend, track){
+  bend = Math.round(bend*10)/10;
+  const touch=S.touch&&S.mode==='cut';
+  track+=S.track;
+  const kern=S.kern[text]||{}, chars=[...text], pairs=[], wordStarts=[]; let lastCh='', newWord=true;
+  const key=[S.fontKey,text,bend,track,JSON.stringify(kern),S.natural?S.tuck:-1,S.joinH,S.wordGap,touch?S.overlapW:-1].join('\u0001');
+  let L=lineCache.get(key); if(L) return L;
+  if(lineCache.size>250) lineCache.clear();
+  const font=curFont, sc=100/font.unitsPerEm;
+  let glyphs; try{ glyphs=font.stringToGlyphs(text); }catch(e){ glyphs=[...text].map(c=>font.charToGlyph(c)); }
+  let x=0, asc=0, desc=0, any=false, afterSpace=false; const placed=[], run=new Float32Array(NB).fill(-Infinity);
+  glyphs.forEach((g,i)=>{
+    const G=glyphInfo(g);
+    if(G.cmds.length){
+      const e=any?(kern[i]||0):0;   // extra spacing the user set for this letter
+      if(touch&&any&&G.main.length){
+        // measure the gap to the lettering before it, at the height where the two come closest
+        let gap=Infinity, bb=-1;
+        for(let b=0;b<NB;b++) if(run[b]>-Infinity&&G.minX[b]<Infinity){ const g2=x+G.minX[b]-run[b]; if(g2<gap){ gap=g2; bb=b; } }
+        if(gap<Infinity){
+          // natural spacing: letters keep close to the font's own spacing (closing up by at most S.tuck);
+          // any gap that remains is bridged by a short joining stroke
+          const base=S.natural?Math.max(-2,gap-S.tuck):Math.min(gap,-4);
+          const want=(afterSpace?-S.overlapW:base+track)+e;
+          const tgt=(e>0||afterSpace||S.natural)?want:Math.min(want,-1.5);
+          x+=tgt-gap;
+          if(tgt>-1.5){
+            // pushed apart on purpose: bridge the gap with a short joining stroke so it stays one piece
+            // blend the two letters together: fill the sliver between their own outlines over a short
+            // stretch (along the baseline when both letters reach it), so there is no square bar
+            let jb=-1, jg=Infinity;
+            for(let b=95;b<=99;b++) if(run[b]>-Infinity&&G.minX[b]<Infinity){ const g2=x+G.minX[b]-run[b]; if(g2<jg){ jg=g2; jb=b; } }
+            let b0, b1;
+            if(jb>=0&&jg<tgt+12){ b0=96; b1=99; } else { b0=Math.max(0,bb-2); b1=Math.min(NB-1,bb+1); }
+            const near=(arr,b,inf)=>{ for(let d=0;d<8;d++){ if(arr[b-d]!==inf&&arr[b-d]!==undefined) return arr[b-d]; if(arr[b+d]!==inf&&arr[b+d]!==undefined) return arr[b+d]; } return null; };
+            const Lp=[], Rp=[];
+            for(let b=b0;b<=b1;b++){ const l=near(run,b,-Infinity), r=near(G.minX,b,Infinity); if(l==null||r==null) continue;
+              const yt=b*2-200, yb=yt+2, xl=Math.min(l-2,x+r), xr=Math.max(x+r+2,l);
+              Lp.push([xl,yt],[xl,yb]); Rp.push([xr,yt],[xr,yb]); }
+            if(Lp.length){
+              const poly=Lp.concat(Rp.reverse()), flat=[], cmds=[];
+              poly.forEach((p,k)=>{ cmds.push({type:k?'L':'M',x:p[0],y:p[1]}); const q=poly[(k+1)%poly.length];
+                const n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/1.5)); for(let j=0;j<n;j++) flat.push(p[0]+(q[0]-p[0])*j/n,p[1]+(q[1]-p[1])*j/n); });
+              cmds.push({type:'Z'});
+              placed.push({G:{cmds,main:[flat]},x:0});
+            }
+          }
+        } else x+=e+(afterSpace?0:track);
+      } else x+=e;
+      if(any){ const ch=chars.length===glyphs.length; pairs.push({i,label:ch?lastCh+(afterSpace?' ␣ ':'')+chars[i]:'Letters '+i+' and '+(i+1)}); }
+      if(chars.length===glyphs.length) lastCh=chars[i];
+      if(newWord){ wordStarts.push(x); newWord=false; }
+      placed.push({G,x}); asc=Math.max(asc,G.asc); desc=Math.max(desc,G.desc);
+      if(G.main.length){ any=true; for(let b=0;b<NB;b++) if(G.maxX[b]>-Infinity&&x+G.maxX[b]>run[b]) run[b]=x+G.maxX[b]; }
+    }
+    let adv=(g.advanceWidth||0)*sc;
+    afterSpace=g.unicode===32; if(afterSpace) newWord=true;
+    if(g.unicode===32) adv*=S.wordGap/100; else if(i<glyphs.length-1&&!touch) adv+=track;
+    if(glyphs[i+1]){ try{ adv+=font.getKerningValue(g,glyphs[i+1])*sc; }catch(e){} }
+    x+=adv;
+  });
+  const W=x, A=bend*Math.PI/180, bent=Math.abs(A)>1e-3&&W>0, R=bent?W/A:Infinity;
+  const map=(px,py)=>{ px-=W/2; if(!bent) return [px,py]; const h=-py, th=px/R; return [(R+h)*Math.sin(th), R-(R+h)*Math.cos(th)]; };
+  const f=n=>Math.round(n*100)/100;
+  const pts=[], glyphDs=[], mainPolys=[];
+  for(const pl of placed){
+    const ox=pl.x; let d='', cx=0, cy=0, sx=0, sy=0;
+    const P=(px,py)=>{ const m=map(px+ox,py); pts.push(m[0],m[1]); return f(m[0])+' '+f(m[1]); };
+    const lineTo=(tx,ty)=>{ const n=bent?Math.max(1,Math.ceil(Math.hypot(tx-cx,ty-cy)/6)):1;
+      for(let k=1;k<=n;k++) d+='L'+P(cx+(tx-cx)*k/n, cy+(ty-cy)*k/n); cx=tx; cy=ty; };
+    for(const c of pl.G.cmds){
+      if(c.type==='M'){ d+='M'+P(c.x,c.y); cx=sx=c.x; cy=sy=c.y; }
+      else if(c.type==='L'){ lineTo(c.x,c.y); }
+      else if(c.type==='Q'){ d+='Q'+P(c.x1,c.y1)+' '+P(c.x,c.y); cx=c.x; cy=c.y; }
+      else if(c.type==='C'){ d+='C'+P(c.x1,c.y1)+' '+P(c.x2,c.y2)+' '+P(c.x,c.y); cx=c.x; cy=c.y; }
+      else if(c.type==='Z'){ if(bent&&Math.hypot(sx-cx,sy-cy)>6) lineTo(sx,sy); d+='Z'; cx=sx; cy=sy; }
+    }
+    glyphDs.push(d);
+    for(const C of pl.G.main){ const q=new Float32Array(C.length); for(let i=0;i<C.length;i+=2){ const m=map(C[i]+ox,C[i+1]); q[i]=m[0]; q[i+1]=m[1]; } mainPolys.push(q); }
+  }
+  let bx0=0,by0=0,bx1=0,by1=0;
+  if(pts.length){ bx0=by0=Infinity; bx1=by1=-Infinity;
+    for(let i=0;i<pts.length;i+=2){ bx0=Math.min(bx0,pts[i]); bx1=Math.max(bx1,pts[i]); by0=Math.min(by0,pts[i+1]); by1=Math.max(by1,pts[i+1]); } }
+  L={d:glyphDs.join(''), glyphDs, mainPolys, pairs, wordStarts, hull:hull(pts), bx0,by0,bx1,by1, asc, desc, w:W, welded:null};
+  lineCache.set(key,L); return L;
+}
+/* ---------- making separate lines touch ---------- */
+// How far line B (scale b) must sit below line A (scale a) for their letter bodies to just meet.
+function snugDist(A,a,B,b){
+  const bw=0.04, N=600, off=300, bot=new Float32Array(N).fill(-Infinity), top=new Float32Array(N).fill(Infinity);
+  for(const P of A.mainPolys) for(let i=0;i<P.length;i+=2){ const k=Math.floor(P[i]*a/bw)+off; if(k>=0&&k<N){ const y=P[i+1]*a; if(y>bot[k]) bot[k]=y; } }
+  for(const P of B.mainPolys) for(let i=0;i<P.length;i+=2){ const k=Math.floor(P[i]*b/bw)+off; if(k>=0&&k<N){ const y=P[i+1]*b; if(y<top[k]) top[k]=y; } }
+  let d=-Infinity; for(let k=0;k<N;k++) if(bot[k]>-Infinity&&top[k]<Infinity) d=Math.max(d,bot[k]-top[k]);
+  return d>-Infinity?d:null;
+}
+function objPolys(o){
+  const L=buildLine(o.text,o.bend,o.track), s=o.size/100, a=o.rot*Math.PI/180, ca=Math.cos(a)*s, sa=Math.sin(a)*s;
+  const R={polys:[],x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity};
+  for(const P of L.mainPolys){
+    const q=new Float32Array(P.length); let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for(let i=0;i<P.length;i+=2){ const X=P[i]*ca-P[i+1]*sa+o.x, Y=P[i]*sa+P[i+1]*ca+o.y; q[i]=X; q[i+1]=Y;
+      if(X<x0)x0=X; if(X>x1)x1=X; if(Y<y0)y0=Y; if(Y>y1)y1=Y; }
+    R.polys.push({q,x0,y0,x1,y1}); R.x0=Math.min(R.x0,x0); R.y0=Math.min(R.y0,y0); R.x1=Math.max(R.x1,x1); R.y1=Math.max(R.y1,y1);
+  }
+  return R;
+}
+function ptInPoly(px,py,q){
+  let c=false; for(let i=0,j=q.length-2;i<q.length;j=i,i+=2){
+    if((q[i+1]>py)!==(q[j+1]>py) && px<(q[j]-q[i])*(py-q[i+1])/(q[j+1]-q[i+1])+q[i]) c=!c; }
+  return c;
+}
+function touching(A,B){
+  if(A.x0>B.x1||A.x1<B.x0||A.y0>B.y1||A.y1<B.y0) return false;
+  const half=(U,V)=>{ for(const p of U.polys){ if(p.x0>V.x1||p.x1<V.x0||p.y0>V.y1||p.y1<V.y0) continue;
+    for(let i=0;i<p.q.length;i+=4){ const x=p.q[i], y=p.q[i+1];
+      for(const v of V.polys) if(x>=v.x0&&x<=v.x1&&y>=v.y0&&y<=v.y1&&ptInPoly(x,y,v.q)) return true; } }
+    return false; };
+  return half(A,B)||half(B,A);
+}
+// Slides any line that is not touching the rest toward it until the letters meet.
+function pullTogether(objs){
+  const T=objs.filter(o=>o.kind==='text'); if(T.length<2) return;
+  const shp=T.map(objPolys); let start=0;
+  T.forEach((o,i)=>{ const s=T[start]; if(Math.abs(o.bend)<Math.abs(s.bend)-1||(Math.abs(Math.abs(o.bend)-Math.abs(s.bend))<=1&&o.size>s.size)) start=i; });
+  const conn=new Set([start]);
+  const linkUp=()=>{ let g=true; while(g){ g=false; T.forEach((o,i)=>{ if(conn.has(i)) return;
+    for(const j of conn) if(touching(shp[i],shp[j])){ conn.add(i); g=true; break; } }); } };
+  linkUp(); let moved=false;
+  for(let i=0;i<T.length;i++){
+    if(conn.has(i)) continue; const o=T[i];
+    let cx=0, cy=0; for(const j of conn){ cx+=(shp[j].x0+shp[j].x1)/2; cy+=(shp[j].y0+shp[j].y1)/2; } cx/=conn.size; cy/=conn.size;
+    let dx=cx-(shp[i].x0+shp[i].x1)/2, dy=cy-(shp[i].y0+shp[i].y1)/2; const d=Math.hypot(dx,dy)||1; dx/=d; dy/=d;
+    const step=0.15, ox=o.x, oy=o.y; let hit=false;
+    for(let n=0;n<d/step+5&&!hit;n++){ o.x+=dx*step; o.y+=dy*step; shp[i]=objPolys(o);
+      for(const j of conn) if(touching(shp[i],shp[j])){ hit=true; break; } }
+    if(hit){ const e=S.overlap/100*o.size; o.x+=dx*e; o.y+=dy*e; shp[i]=objPolys(o); moved=true; } else { o.x=ox; o.y=oy; shp[i]=objPolys(o); }
+    conn.add(i); linkUp();
+  }
+  if(!moved) return;
+  // re-centre the whole design if it still fits
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const s of shp){ x0=Math.min(x0,s.x0); y0=Math.min(y0,s.y0); x1=Math.max(x1,s.x1); y1=Math.max(y1,s.y1); }
+  const sx=-(x0+x1)/2, sy=-(y0+y1)/2, lim=fitRadius()+0.02;
+  for(const s of shp) for(const p of s.polys) for(let i=0;i<p.q.length;i+=2) if(Math.hypot(p.q[i]+sx,p.q[i+1]+sy)>lim) return;
+  T.forEach(o=>{ o.x+=sx; o.y+=sy; });
+}
+function objBounds(o){
+  if(o.kind==='bar') return {x0:-o.len/2,y0:-o.th/2,x1:o.len/2,y1:o.th/2};
+  const L=buildLine(o.text,o.bend,o.track), s=o.size/100;
+  return {x0:L.bx0*s,y0:L.by0*s,x1:L.bx1*s,y1:L.by1*s};
+}
+
+/* ---------- automatic layout ---------- */
+function designRadius(){ return Math.max(3, S.diameter/2 - S.margin); }
+function fitRadius(){ return Math.max(2, designRadius() - (S.ring ? S.ringT-0.3 : 0)); }
+
+function archFit(text,isTop,Amax,hmax,Rin){
+  const L=buildLine(text,0,0); if(!L.w) return null;
+  const ext=isTop?L.asc:L.desc, ink=L.asc+L.desc;
+  let lo=0, hi=600;
+  for(let i=0;i<30;i++){ const s=(lo+hi)/2, Rb=Rin-ext*s/100;
+    const ok=Rb>Rin*0.3 && ink*s/100<=hmax*Rin && (L.w*s/100)/Rb<=Amax; if(ok) lo=s; else hi=s; }
+  const s=lo, Rb=Rin-ext*s/100, A=(L.w*s/100)/Rb;
+  return { obj:{kind:'text',text,size:s,bend:(isTop?1:-1)*A*180/Math.PI,x:0,y:isTop?-Rb:Rb,rot:0,track:0},
+    half:A/2, innerR:Rb-(isTop?L.desc:L.asc)*s/100, size:s, cover:(L.w*s/100)*(ink*s/100) };
+}
+function stackFit(texts,bend,ok,wide,Rin,maxSize,mult){
+  const mu=i=>mult&&mult[i]?mult[i]:1;
+  if(bend&&typeof bend==='object'&&!Array.isArray(bend)){
+    // rainbow: every line shares one centre of curvature, so inner lines sweep a wider angle
+    const A=bend.rainbow*Math.PI/180, L0=texts.map(t=>buildLine(t,0,0)), w0=Math.max(...L0.map(L=>L.w));
+    const f0=L0.map((L,i)=>mu(i)*(S.sizing==='same'?1:Math.min(2,Math.pow(w0/L.w,0.55))));
+    if(A>0.01){ let R=L0[0].w*f0[0]/A; const arr=[bend.rainbow];
+      for(let i=1;i<L0.length;i++){ R-=(L0[i-1].desc*f0[i-1]+L0[i].asc*f0[i])*0.85;
+        const cap=Math.min(300,arr[i-1]*1.3+10);
+        arr.push(R>1?Math.min(cap,L0[i].w*f0[i]/R*180/Math.PI):cap); }
+      bend=arr; } else bend=0;
+  }
+  const bendOf=i=>Array.isArray(bend)?bend[i]:bend;
+  const Ls=texts.map((t,i)=>buildLine(t,bendOf(i),0));
+  const wmax=Math.max(...Ls.map(L=>L.w));
+  const f=Ls.map((L,i)=>mu(i)*(S.sizing==='same'?1:Math.min(2,Math.pow(wmax/L.w,0.55))));
+  const gap=S.lineGap/100, n=Ls.length;
+  const touch=S.touch&&S.mode==='cut', Y=[0];
+  for(let i=1;i<n;i++){ let d=null;
+    if(touch){ d=snugDist(Ls[i-1],f[i-1]/100,Ls[i],f[i]/100); if(d!=null) d-=S.overlap/100*(f[i-1]+f[i])/2; }
+    if(d==null) d=(Ls[i-1].desc*f[i-1]+Ls[i].asc*f[i])/100+(touch?0:gap)*(f[i-1]+f[i])/2;
+    Y[i]=Y[i-1]+d; }
+  const place=k=>{ const s=f.map(v=>v*k), y=Y.map(v=>v*k);
+    const top=-Ls[0].asc*s[0]/100, bot=y[n-1]+Ls[n-1].desc*s[n-1]/100; return {s,y,mid:(top+bot)/2}; };
+  const fits=(k,c)=>{ const p=place(k);
+    for(let i=0;i<n;i++){ const sc=p.s[i]/100, oy=p.y[i]-p.mid+c; for(const h of Ls[i].hull) if(!ok(h[0]*sc,h[1]*sc+oy)) return false; }
+    return true; };
+  const range=(wide?0.6:0.22)*Rin, steps=wide?25:9, offs=[];
+  for(let i=0;i<steps;i++) offs.push(-range+2*range*i/(steps-1));
+  offs.sort((a,b)=>Math.abs(a)-Math.abs(b));
+  let best={k:0,c:0};
+  for(const c of offs){
+    if(!fits(best.k*1.012+0.02,c)) continue;
+    let lo=best.k, hi=Math.min(800,(maxSize||800)/Math.max(...f)); if(hi<=lo) continue;
+    if(fits(hi,c)){ best={k:hi,c}; break; }
+    for(let i=0;i<26;i++){ const m=(lo+hi)/2; if(fits(m,c)) lo=m; else hi=m; }
+    if(lo>best.k) best={k:lo,c};
+  }
+  const p=place(best.k); let cover=0;
+  const objs=texts.map((text,i)=>{ cover+=(Ls[i].w*p.s[i]/100)*((Ls[i].asc+Ls[i].desc)*p.s[i]/100);
+    return {kind:'text',text,size:Math.max(p.s[i],0.5),bend:bendOf(i),x:0,y:p.y[i]-p.mid+best.c,rot:0,track:0}; });
+  return {objs,cover};
+}
+function layoutLines(texts){
+  const Rin=fitRadius(), mid=texts.slice(), mults=texts.map((t,i)=>S.lineScale[i]||1); let top=null, bottom=null, score=0; const objs=[];
+  if((S.style==='archTop'||S.style==='archBoth')&&mid.length>=2&&S.touch&&S.mode==='cut'){
+    // lines that must touch: arched first line (and smiling last line) stacked snugly and sized to fill the circle
+    const bends=mid.map((t,i)=>i===0?60:(i===mid.length-1&&S.style==='archBoth'?-60:0));
+    const st=stackFit(mid,bends,(px,py)=>Math.hypot(px,py)<=Rin,false,Rin,0,mults);
+    const sz=st.objs.map(o=>o.size);
+    return {objs:st.objs,score:st.cover*Math.pow(Math.min(...sz)/Math.max(...sz),0.8)};
+  }
+  if((S.style==='archTop'||S.style==='archBoth')&&mid.length){
+    const tText=mid.shift(); let bText=null;
+    if(S.style==='archBoth'&&mid.length) bText=mid.pop();
+    const hmax=mid.length?0.36:0.44;
+    top=archFit(tText,true, bText?2.6:(mid.length?3.3:4.2), hmax, Rin);
+    if(bText) bottom=archFit(bText,false,2.6,hmax,Rin);
+  }
+  if(top){ objs.push(top.obj); score+=top.cover; }
+  if(mid.length){
+    const g=(S.touch&&S.mode==='cut')?0:S.lineGap/100;
+    const ok=(px,py)=>{ const r=Math.hypot(px,py); if(r>Rin) return false; const ang=Math.abs(Math.atan2(px,-py));
+      if(top&&ang<top.half+0.1&&r>top.innerR-g*top.size*0.5) return false;
+      if(bottom&&ang>Math.PI-bottom.half-0.1&&r>bottom.innerR-g*bottom.size*0.5) return false;
+      return true; };
+    const arcMin=Math.min(top?top.size:Infinity, bottom?bottom.size:Infinity);
+    const st=stackFit(mid, S.style==='rainbow'?{rainbow:S.rainbowBend}:0, ok, !!(top||bottom)||S.style==='rainbow', Rin, isFinite(arcMin)?arcMin*1.7:0, mults.slice(top?1:0));
+    objs.push(...st.objs); score+=st.cover;
+  }
+  if(bottom){ objs.push(bottom.obj); score+=bottom.cover; }
+  // prefer designs whose lines are similar in size
+  const sizes=objs.map(o=>o.size); if(sizes.length>1) score*=Math.pow(Math.min(...sizes)/Math.max(...sizes),0.8);
+  return {objs,score};
+}
+function partitions(words){
+  const n=words.length, out=[];
+  if(n>7){ const lines=[]; for(let i=0;i<n;i+=2) lines.push(words.slice(i,i+2).join(' ')); return [lines]; }
+  for(let m=0;m<(1<<(n-1));m++){
+    const lines=[]; let cur=[words[0]];
+    for(let i=1;i<n;i++){ if(m>>(i-1)&1){ lines.push(cur.join(' ')); cur=[words[i]]; } else cur.push(words[i]); }
+    lines.push(cur.join(' ')); out.push(lines);
+  }
+  return out;
+}
+function autoLayout(){
+  if(!curFont) return;
+  const bars=S.objs.filter(o=>o.kind==='bar');
+  const explicit=S.text.replace(/\r/g,'').split('\n').map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean)
+    .filter(t=>buildLine(t,0,0).w>0);
+  let best={objs:[],score:-1};
+  if(explicit.length){
+    let cands=S.breaks==='word'?[explicit.join(' ').split(' ')]:explicit.length>1?[explicit]:partitions(explicit[0].split(' '));
+    if(S.style==='archBoth'&&cands.some(c=>c.length>1)) cands=cands.filter(c=>c.length>1);
+    for(const c of cands){ const r=layoutLines(c); if(r.score>best.score) best=r; }
+  }
+  if(S.touch&&S.mode==='cut') pullTogether(best.objs);
+  if(S.breaks==='free') best.objs=splitWords(best.objs);
+  const prev=S.objs[S.sel], pi=S.sel;
+  S.objs=best.objs.concat(bars); S.auto=true;
+  S.sel=(prev&&prev.kind==='text'&&S.objs[pi]&&S.objs[pi].kind==='text'&&S.objs[pi].text===prev.text)?pi:-1;
+}
+// Turns each line into one object per word, left exactly where the word already sits,
+// so every word can be moved, resized, rotated and curved on its own.
+function splitWords(objs){
+  const out=[];
+  for(const o of objs){
+    const words=o.kind==='text'?o.text.split(' ').filter(Boolean):[];
+    const L=words.length>1?buildLine(o.text,o.bend,o.track):null;
+    if(!L||L.wordStarts.length!==words.length){ out.push(o); continue; }
+    const s=o.size/100, A=o.bend*Math.PI/180, bent=Math.abs(A)>1e-3, R=bent?L.w/A:0, r=o.rot*Math.PI/180;
+    words.forEach((w,k)=>{
+      const Lw=buildLine(w,0,o.track), px=L.wordStarts[k]+Lw.w/2-L.w/2;
+      let lx=px, ly=0, th=0; if(bent){ th=px/R; lx=R*Math.sin(th); ly=R-R*Math.cos(th); }
+      out.push({kind:'text',text:w,size:o.size,base:o.size,bend:bent?Lw.w/R*180/Math.PI:0,track:o.track,
+        x:o.x+(lx*Math.cos(r)-ly*Math.sin(r))*s, y:o.y+(lx*Math.sin(r)+ly*Math.cos(r))*s, rot:o.rot+th*180/Math.PI});
+    });
+  }
+  return out;
+}
+function hug(o,isTop){
+  const L=buildLine(o.text,0,o.track), Rin=fitRadius(), ext=isTop?L.asc:L.desc;
+  let Rb, A; for(let i=0;i<60;i++){ Rb=Rin-ext*o.size/100; A=(L.w*o.size/100)/Rb; if(Rb>Rin*0.3&&A<=5.6) break; o.size*=0.96; }
+  o.bend=(isTop?1:-1)*A*180/Math.PI; o.x=0; o.y=isTop?-Rb:Rb; o.rot=0;
+}
+
+/* ---------- welding everything into one shape (paper.js) ---------- */
+paper.setup(document.createElement('canvas'));
+paper.settings.insertItems=false;
+const NOINS={insert:false};
+function weldLine(L){
+  if(L.welded||!L.glyphDs.length) return L.welded;
+  let acc=null;
+  for(const d of L.glyphDs){ const cp=new paper.CompoundPath({pathData:d,insert:false}); acc=acc?acc.unite(cp,NOINS):cp.unite(null,NOINS); }
+  L.welded=acc; return acc;
+}
+function inside(p,poly){
+  let c=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const a=poly[i], b=poly[j];
+    if((a[1]>p[1])!==(b[1]>p[1]) && p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]) c=!c; }
+  return c;
+}
+function sampleContour(path){
+  const pts=[];
+  for(const c of path.curves){
+    const n=c.isStraight()?Math.max(1,Math.min(60,Math.ceil(c.point1.getDistance(c.point2)/0.5))):Math.max(2,Math.min(20,Math.ceil(c.length/0.5)));
+    for(let i=0;i<n;i++){ const p=c.getPointAtTime(i/n); pts.push([p.x,p.y]); }
+  }
+  let a=0; for(let i=0,j=pts.length-1;i<pts.length;j=i++) a+=(pts[j][0]*pts[i][1]-pts[i][0]*pts[j][1]);
+  return {pts,area:Math.abs(a)/2};
+}
+// Splits a welded shape into its physically separate pieces (holes are attached to the piece they belong to).
+function findPieces(item){
+  const kids=item.children&&item.children.length?item.children:[item];
+  const cs=kids.filter(k=>k.curves&&k.curves.length).map(sampleContour).filter(c=>c.area>0.03&&c.pts.length>2);
+  for(const c of cs){ c.inside=cs.filter(o=>o!==c&&inside(c.pts[0],o.pts)); c.depth=c.inside.length; }
+  const pieces=cs.filter(c=>c.depth%2===0); pieces.forEach(p=>p.all=p.pts.slice());
+  for(const h of cs){ if(h.depth%2===0) continue; const par=h.inside.find(o=>o.depth===h.depth-1); if(par&&par.all) par.all.push(...h.pts); }
+  pieces.sort((a,b)=>b.area-a.area); return pieces;
+}
+function closest(A,B){
+  let best=Infinity, p=null, q=null;
+  for(const a of A) for(const b of B){ const dx=a[0]-b[0], dy=a[1]-b[1], d=dx*dx+dy*dy; if(d<best){ best=d; p=a; q=b; } }
+  return {d:best,p,q};
+}
+function makeBridges(pieces,t){
+  const bars=[]; if(pieces.length<2) return bars;
+  const rest=pieces.slice(1); const link=rest.map(r=>closest(r.all,pieces[0].all));
+  while(rest.length){
+    let bi=0; for(let i=1;i<rest.length;i++) if(link[i].d<link[bi].d) bi=i;
+    const {p,q}=link[bi]; let dx=q[0]-p[0], dy=q[1]-p[1]; const len=Math.hypot(dx,dy);
+    if(len<1e-6){ dx=1; dy=0; } else { dx/=len; dy/=len; }
+    const e=0.35+t*0.25, nx=-dy*t/2, ny=dx*t/2, ax=p[0]-dx*e, ay=p[1]-dy*e, bx=q[0]+dx*e, by=q[1]+dy*e;
+    bars.push([[ax+nx,ay+ny],[bx+nx,by+ny],[bx-nx,by-ny],[ax-nx,ay-ny]]);
+    const joined=rest.splice(bi,1)[0]; link.splice(bi,1);
+    rest.forEach((r,i)=>{ const c=closest(r.all,joined.all); if(c.d<link[i].d) link[i]=c; });
+  }
+  return bars;
+}
+let weldTimer=0, lastInfo=null;
+function scheduleWeld(){ stage.classList.add('dirty'); clearTimeout(weldTimer); weldTimer=setTimeout(weldNow,150); }
+function weldNow(){
+  clearTimeout(weldTimer);
+  if(!curFont) return;
+  let acc=null, stickPolys=[], pieces=0, added=0, err=null;
+  try{
+    const add=it=>{ acc=acc?acc.unite(it,NOINS):it; };
+    for(const o of S.objs){
+      const m=new paper.Matrix().translate(o.x,o.y).rotate(o.rot);
+      if(o.kind==='bar'){ const r=new paper.Path.Rectangle({point:[-o.len/2,-o.th/2],size:[o.len,o.th],insert:false}); r.transform(m); add(r); }
+      else { const w=weldLine(buildLine(o.text,o.bend,o.track)); if(!w) continue; const it=w.clone(NOINS); it.transform(m.scale(o.size/100)); add(it); }
+    }
+    if(S.ring&&acc){
+      const Ro=designRadius(), outer=new paper.Path.Circle({center:[0,0],radius:Ro,insert:false}),
+        inner=new paper.Path.Circle({center:[0,0],radius:Math.max(0.5,Ro-S.ringT),insert:false});
+      add(outer.subtract(inner,NOINS));
+    }
+    if(acc){
+      let ps=findPieces(acc);
+      if(S.mode==='cut'&&S.autoBridge){
+        for(let pass=0;pass<3&&ps.length>1;pass++){
+          const bars=makeBridges(ps,S.stickT);
+          for(const b of bars){ acc=acc.unite(new paper.Path({segments:b,closed:true,insert:false}),NOINS); stickPolys.push(b); }
+          added+=bars.length; ps=findPieces(acc);
+        }
+      }
+      pieces=ps.length;
+    }
+  }catch(e){ err=e; console.error(e); }
+  S.welded=err?null:acc;
+  if(err){ setStatus('warn','Could not weld this shape — try nudging a line slightly'); return; }
+  $('welded').setAttribute('d', acc?acc.pathData:'');
+  $('sticks').innerHTML=S.showSticks?stickPolys.map(b=>`<polygon points="${b.map(p=>p[0].toFixed(2)+','+p[1].toFixed(2)).join(' ')}"/>`).join(''):'';
+  stage.classList.remove('dirty');
+  // status
+  let over=false, dims='';
+  if(acc){
+    const b=acc.bounds, lim=designRadius()+0.05;
+    for(const c of [b.topLeft,b.topRight,b.bottomLeft,b.bottomRight]) if(c.getDistance([0,0])>lim) over=true;
+    if(over){ over=false; const kids=acc.children&&acc.children.length?acc.children:[acc];
+      for(const k of kids) for(const s of k.segments) if(s.point.getDistance([0,0])>lim){ over=true; break; } }
+    dims=`Lettering ${ (b.width/25.4).toFixed(2)} × ${(b.height/25.4).toFixed(2)} in  (${b.width.toFixed(1)} × ${b.height.toFixed(1)} mm)`;
+  }
+  $('dims').textContent=dims;
+  lastInfo={pieces,added,over};
+  if(!acc) setStatus('neutral','Type a name to begin');
+  else if(over) setStatus('warn','Part of the design goes past the safety margin');
+  else if(S.mode==='engrave') setStatus('ok','Ready to engrave');
+  else if(pieces===1) setStatus('ok','✓ One connected piece'+(added?` · ${added} small stick${added>1?'s':''} added`:''));
+  else setStatus('warn',`${pieces} separate pieces — turn on the stick option, add a ring, or move them together`);
+}
+function setStatus(kind,msg){ const el=$('status'); el.className='status'+(kind==='warn'?' warn':kind==='neutral'?' neutral':''); el.textContent=msg; }
+
+/* ---------- drawing ---------- */
+let pxmm=0.2;
+const syncers=[];
+function tf(o,scale){ return `translate(${o.x.toFixed(3)} ${o.y.toFixed(3)}) rotate(${o.rot.toFixed(2)})`+(scale?` scale(${scale})`:''); }
+function render(){
+  const D=S.diameter, R=D/2, bark=D*0.055, V=R+bark*2;
+  stage.setAttribute('viewBox',`${-V} ${-V} ${2*V} ${2*V}`);
+  pxmm=(2*V)/Math.max(200,stage.clientWidth||600);
+  $('bark').setAttribute('r',R+bark); $('faceC').setAttribute('r',R);
+  $('turb').setAttribute('baseFrequency',(9/D).toFixed(4)); $('disp').setAttribute('scale',(D*0.03).toFixed(2));
+  $('grain').innerHTML=[0.2,0.38,0.55,0.7,0.84,0.95].map((k,i)=>`<ellipse cx="${(i%2?1:-1)*D*0.006}" cy="${D*0.004*i}" rx="${R*k}" ry="${R*k*0.985}" stroke-width="${pxmm*1.2}"/>`).join('');
+  const safe=$('safe'); safe.setAttribute('r',designRadius()); safe.setAttribute('stroke-width',pxmm); safe.setAttribute('stroke-dasharray',`${pxmm*5} ${pxmm*5}`);
+  const cut=S.mode==='cut', color=cut?'#5a371d':'#3b2313';
+  const w=$('welded'); w.setAttribute('fill',color); w.setAttribute('filter',cut?'url(#lift)':''); w.setAttribute('opacity',cut?1:.88);
+  $('shadow').setAttribute('dx',D*0.004); $('shadow').setAttribute('dy',D*0.007); $('shadow').setAttribute('stdDeviation',D*0.005);
+  let live='', hits='';
+  if(S.ring&&curFont) live+=`<circle r="${designRadius()-S.ringT/2}" fill="none" stroke="${color}" stroke-width="${S.ringT}"/>`;
+  S.objs.forEach((o,i)=>{
+    const b=objBounds(o), pad=o.kind==='bar'?Math.max(0,pxmm*5-o.th/2):pxmm*2;
+    if(o.kind==='bar') live+=`<rect x="${-o.len/2}" y="${-o.th/2}" width="${o.len}" height="${o.th}" transform="${tf(o)}" fill="${color}"/>`;
+    else live+=`<path d="${buildLine(o.text,o.bend,o.track).d}" transform="${tf(o,o.size/100)}" fill="${color}"/>`;
+    hits+=`<rect class="hit" data-obj="${i}" x="${b.x0-pad}" y="${b.y0-pad}" width="${b.x1-b.x0+2*pad}" height="${b.y1-b.y0+2*pad}" transform="${tf(o)}"/>`;
+  });
+  $('live').innerHTML=live; $('hits').innerHTML=hits;
+  const o=S.objs[S.sel]; let ui='';
+  if(o){
+    const b=objBounds(o), pad=pxmm*5, x=b.x0-pad, y=b.y0-pad, wd=b.x1-b.x0+2*pad, ht=b.y1-b.y0+2*pad, cx=(b.x0+b.x1)/2;
+    ui=`<g transform="${tf(o)}"><rect class="selbox" x="${x}" y="${y}" width="${wd}" height="${ht}" stroke-width="${pxmm*1.3}" stroke-dasharray="${pxmm*5} ${pxmm*4}" rx="${pxmm*3}"/>
+      <line x1="${cx}" y1="${y}" x2="${cx}" y2="${y-pxmm*20}" stroke="#2f5d50" stroke-width="${pxmm*1.3}"/>
+      <circle class="handle" data-handle="rotate" cx="${cx}" cy="${y-pxmm*20}" r="${pxmm*7}" stroke-width="${pxmm*1.6}"><title>Drag to rotate</title></circle>
+      <rect class="handle scale" data-handle="scale" x="${x+wd-pxmm*6}" y="${y+ht-pxmm*6}" width="${pxmm*12}" height="${pxmm*12}" rx="${pxmm*2}" stroke-width="${pxmm*1.6}"><title>Drag to resize</title></rect></g>`;
+  }
+  $('selUI').innerHTML=ui;
+  $('selNone').classList.toggle('hide',!!o);
+  $('selText').classList.toggle('hide',!o||o.kind!=='text');
+  $('selBar').classList.toggle('hide',!o||o.kind!=='bar');
+  $('connect').classList.toggle('hide',!cut);
+  $('modeHint').textContent=cut?'Letters are welded into one shape you can cut from another wood and glue on.':'Letters are welded and filled for engraving straight onto the round.';
+  $('exportHint').textContent=(cut?'Exports one outline (no fill) at real size. ':'Exports one filled shape at real size. ')+'In xTool Creative Space: import the SVG and it arrives at the size shown above.';
+  $('autoBar').innerHTML=S.auto?'Auto-fit is on. Drag any line to adjust it by hand.':'Hand-adjusted. <a id="refit">Re-fit automatically</a>';
+  const rf=$('refit'); if(rf) rf.onclick=()=>{ autoLayout(); render(); };
+  syncers.forEach(f=>f());
+  scheduleWeld();
+}
+
+/* ---------- controls ---------- */
+const disp=mm=>S.unit==='in'?+(mm/25.4).toFixed(3):+mm.toFixed(1);
+const undisp=v=>S.unit==='in'?v*25.4:v;
+function changed(key){
+  if(key==='mode'){ if(S.mode==='cut'){ S.lineGap=-8; S.wordGap=55; S.autoBridge=true; } else { S.lineGap=8; S.wordGap=100; } }
+  if(key==='text'||key==='breaks') S.lineScale={};
+  if(['text','style','sizing','lineGap','mode','touch','overlap','rainbowBend','breaks','lineScale','overlapW','track'].includes(key)) S.auto=true;
+  if(S.auto&&!['showSticks','autoBridge','stickT','unit'].includes(key)) autoLayout();
+  save(); render();
+}
+function bindNum(id,get,set){
+  const el=$(id);
+  el.addEventListener('input',()=>{ const v=parseFloat(el.value); if(!isNaN(v)) set(v); });
+  el.addEventListener('change',()=>{ el.value=get(); });
+  syncers.push(()=>{ if(document.activeElement!==el) el.value=get(); });
+}
+function bindRange(id,get,set,fmt){
+  const el=$(id), out=$(id+'O');
+  el.addEventListener('input',()=>set(parseFloat(el.value)));
+  syncers.push(()=>{ const v=get(); if(v==null) return; if(document.activeElement!==el) el.value=v; out.textContent=fmt(v); });
+}
+function bindCheck(id,key){ const el=$(id); el.addEventListener('change',()=>{ S[key]=el.checked; changed(key); }); syncers.push(()=>el.checked=S[key]); }
+const sel=()=>S.objs[S.sel];
+function edit(fn){ const o=sel(); if(!o) return; fn(o); S.auto=false; render(); }
+
+document.querySelectorAll('.seg').forEach(seg=>{
+  const key=seg.dataset.key;
+  seg.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b||S[key]===b.dataset.v) return;
+    if(key==='unit'){ S.unit=b.dataset.v; } else S[key]=b.dataset.v; changed(key); });
+  syncers.push(()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===S[key])));
+});
+$('txt').addEventListener('input',e=>{ S.text=e.target.value; changed('text'); });
+syncers.push(()=>{ const t=$('txt'); if(document.activeElement!==t) t.value=S.text; });
+$('chips').innerHTML=NAMES.map(n=>`<button>${n}</button>`).join('');
+$('chips').addEventListener('click',e=>{ if(e.target.tagName==='BUTTON'){ S.text=e.target.textContent; $('txt').value=S.text; changed('text'); } });
+bindNum('dia',()=>disp(S.diameter),v=>{ S.diameter=Math.min(600,Math.max(15,undisp(v))); S.margin=Math.min(S.margin,S.diameter/2-4); changed('diameter'); });
+bindNum('margin',()=>disp(S.margin),v=>{ S.margin=Math.min(S.diameter/2-4,Math.max(0,undisp(v))); changed('margin'); });
+syncers.push(()=>{ $('dia').step=S.unit==='in'?0.05:1; $('margin').step=S.unit==='in'?0.01:0.5; });
+// one size slider per line; the design re-fits and the lines stay touching
+let lineSig='';
+syncers.push(()=>{
+  const box=$('lineScales'), T=S.objs.filter(o=>o.kind==='text');
+  const free=S.breaks==='free';
+  const sig=free&&T.length?'free'+T.map(o=>o.text).join(''):S.auto&&T.length>1?T.map(o=>o.text).join(''):'';
+  if(sig!==lineSig){ lineSig=sig;
+    box.innerHTML=sig?'<p class="hint" style="margin:10px 0 0">'+(free?'Size of each word':'Size of each line')+'</p>'+T.map((o,i)=>`<div class="slider"><div class="top"><span>${o.text.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</span><output></output></div><input type="range" data-line="${i}" min="30" max="250" step="5"></div>`).join(''):''; }
+  box.querySelectorAll('input').forEach(el=>{ const o=T[el.dataset.line]; const v=free?(o?Math.round(o.size/(o.base||o.size)*100):100):Math.round((S.lineScale[el.dataset.line]||1)*100);
+    if(document.activeElement!==el) el.value=v; el.parentNode.querySelector('output').textContent=v+'%'; });
+});
+$('lineScales').addEventListener('input',e=>{ const i=e.target.dataset.line; if(i==null) return;
+  if(S.breaks==='free'){ // resize just this word where it sits; nothing else moves
+    const o=S.objs.filter(q=>q.kind==='text')[i]; if(!o) return; if(!o.base) o.base=o.size;
+    o.size=o.base*e.target.value/100; S.auto=false; save(); render(); return; }
+  S.lineScale[i]=e.target.value/100; changed('lineScale'); });
+$('breaks').addEventListener('change',e=>{ S.breaks=e.target.value; changed('breaks'); });
+syncers.push(()=>{ $('breaks').value=S.breaks; $('breaksHint').textContent=S.breaks==='free'?'Each word is its own piece. Click a word on the ornament to drag it, resize it from the corner, or use the sliders under Selected item.':S.breaks==='auto'?'Press Enter to force your own breaks.':''; });
+$('sizing').addEventListener('change',e=>{ S.sizing=e.target.value; changed('sizing'); });
+syncers.push(()=>$('sizing').value=S.sizing);
+bindRange('lineGap',()=>S.lineGap,v=>{ S.lineGap=v; changed('lineGap'); },v=>v<0?`overlap ${-v}%`:v===0?'touching':`gap ${v}%`);
+bindRange('wordGap',()=>S.wordGap,v=>{ S.wordGap=v; changed('wordGap'); },v=>v+'%');
+bindRange('rainbowBend',()=>S.rainbowBend,v=>{ S.rainbowBend=v; changed('rainbowBend'); },v=>v+'°');
+syncers.push(()=>$('rainbowRow').classList.toggle('hide',S.style!=='rainbow'));
+bindCheck('touch','touch'); bindRange('overlap',()=>S.overlap,v=>{ S.overlap=v; changed('overlap'); },v=>v+'%');
+bindRange('track',()=>S.track,v=>{ S.track=v; changed('track'); },v=>v===0?'normal':(v>0?'+':'')+v+'%');
+bindRange('overlapW',()=>S.overlapW,v=>{ S.overlapW=v; changed('overlapW'); },v=>v+'%');
+syncers.push(()=>{ const t=S.touch&&S.mode==='cut'; $('lineGapRow').classList.toggle('hide',t); $('wordGapRow').classList.toggle('hide',t); $('tuckRows').classList.toggle('hide',!t); $('trackHint').classList.toggle('hide',!t); });
+bindCheck('autoBridge','autoBridge'); bindCheck('showSticks','showSticks'); bindCheck('ring','ring');
+bindNum('stickT',()=>S.stickT,v=>{ S.stickT=Math.min(5,Math.max(0.3,v)); changed('stickT'); });
+bindNum('ringT',()=>S.ringT,v=>{ S.ringT=Math.min(10,Math.max(0.5,v)); changed('ringT'); });
+const T=()=>{ const o=sel(); return o&&o.kind==='text'?o:null; }, B=()=>{ const o=sel(); return o&&o.kind==='bar'?o:null; };
+bindRange('oSize',()=>T()&&+T().size.toFixed(1),v=>edit(o=>o.size=v),v=>v.toFixed(1)+' mm');
+bindRange('oBend',()=>T()&&Math.round(T().bend),v=>edit(o=>o.bend=Math.abs(v)<4?0:v),v=>v===0?'straight':(v>0?'arch ':'smile ')+Math.abs(v)+'°');
+bindRange('oRot',()=>T()&&Math.round(T().rot),v=>edit(o=>o.rot=v),v=>v+'°');
+bindRange('oTrack',()=>T()&&T().track,v=>edit(o=>o.track=v),v=>(v>0?'+':'')+v);
+bindRange('bLen',()=>B()&&+B().len.toFixed(1),v=>edit(o=>o.len=v),v=>v.toFixed(1)+' mm');
+bindRange('bTh',()=>B()&&B().th,v=>edit(o=>o.th=v),v=>v.toFixed(1)+' mm');
+bindRange('bRot',()=>B()&&Math.round(B().rot),v=>edit(o=>o.rot=v),v=>v+'°');
+syncers.push(()=>{ $('oSize').max=Math.max(60,Math.round(S.diameter)); });
+// spacing between each pair of letters in the selected line
+let kernSig='';
+syncers.push(()=>{
+  const box=$('kernRows'), o=T(); const L=o&&curFont?buildLine(o.text,o.bend,o.track):null;
+  const sig=L&&L.pairs.length?S.fontKey+''+o.text+''+L.pairs.map(p=>p.label).join('|'):'';
+  if(sig!==kernSig){ kernSig=sig;
+    const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    box.innerHTML=sig?'<p class="hint" style="margin:12px 0 0">Spacing between letters. Pushed apart, they get a short joining stroke so the word stays one piece.</p>'+L.pairs.map(p=>`<div class="slider"><div class="top"><span>${esc(p.label)}</span><output></output></div><input type="range" data-pair="${p.i}" min="-15" max="40" step="0.5"></div>`).join(''):''; }
+  if(!o) return; const k=S.kern[o.text]||{};
+  box.querySelectorAll('input').forEach(el=>{ const v=k[el.dataset.pair]||0; if(document.activeElement!==el) el.value=v; el.parentNode.querySelector('output').textContent=v===0?'normal':(v>0?'+':'')+v; });
+});
+$('kernRows').addEventListener('input',e=>{ const i=e.target.dataset.pair, o=T(); if(i==null||!o) return;
+  (S.kern[o.text]=S.kern[o.text]||{})[i]=parseFloat(e.target.value); changed('kern'); });
+$('hugTop').onclick=()=>edit(o=>hug(o,true));
+$('hugBot').onclick=()=>edit(o=>hug(o,false));
+$('straight').onclick=()=>edit(o=>{ o.bend=0; o.rot=0; });
+$('centerX').onclick=()=>edit(o=>{ o.x=0; });
+$('centerY').onclick=()=>edit(o=>{ const b=objBounds(o); o.y=o.kind==='text'&&!o.rot?-(b.y0+b.y1)/2:0; });
+$('addBar').onclick=()=>{ S.objs.push({kind:'bar',x:0,y:0,len:8,th:S.stickT,rot:90}); S.sel=S.objs.length-1; render(); };
+$('delBar').onclick=()=>{ if(B()){ S.objs.splice(S.sel,1); S.sel=-1; render(); } };
+
+/* ---------- direct manipulation on the ornament ---------- */
+function svgPt(e){ const p=stage.createSVGPoint(); p.x=e.clientX; p.y=e.clientY; return p.matrixTransform(stage.getScreenCTM().inverse()); }
+let drag=null;
+stage.addEventListener('pointerdown',e=>{
+  // take the keyboard away from the text box, so Delete and the arrow keys act on the ornament
+  if(document.activeElement&&document.activeElement!==document.body) document.activeElement.blur();
+  const t=e.target, pt=svgPt(e); let mode=null;
+  if(t.dataset&&t.dataset.handle) mode=t.dataset.handle;
+  else if(t.dataset&&t.dataset.obj!=null){ S.sel=+t.dataset.obj; mode='move'; }
+  else { if(S.sel!==-1){ S.sel=-1; render(); } return; }
+  const o=sel(); if(!o) return;
+  drag={mode,start:pt,o0:{...o},moved:false};
+  stage.setPointerCapture(e.pointerId); e.preventDefault();
+  if(mode==='move') render();
+});
+stage.addEventListener('pointermove',e=>{
+  if(!drag) return; const o=sel(); if(!o) return; const pt=svgPt(e), o0=drag.o0;
+  if(!drag.moved&&Math.hypot(pt.x-drag.start.x,pt.y-drag.start.y)<pxmm*2) return;
+  drag.moved=true; S.auto=false; let snapped=false;
+  if(drag.mode==='move'){
+    o.x=o0.x+pt.x-drag.start.x; o.y=o0.y+pt.y-drag.start.y;
+    if(!e.altKey&&Math.abs(o.x)<pxmm*5){ o.x=0; snapped=true; }
+  } else if(drag.mode==='rotate'){
+    const a0=Math.atan2(drag.start.y-o0.y,drag.start.x-o0.x), a=Math.atan2(pt.y-o0.y,pt.x-o0.x);
+    let r=o0.rot+(a-a0)*180/Math.PI; r=((r+180)%360+360)%360-180;
+    if(e.shiftKey) r=Math.round(r/15)*15; else if(Math.abs(r)<2) r=0;
+    o.rot=r;
+  } else if(drag.mode==='scale'){
+    const k=Math.hypot(pt.x-o0.x,pt.y-o0.y)/Math.max(1e-6,Math.hypot(drag.start.x-o0.x,drag.start.y-o0.y));
+    if(o.kind==='bar') o.len=Math.min(200,Math.max(1,o0.len*k)); else o.size=Math.min(500,Math.max(1.5,o0.size*k));
+  }
+  const g=$('guide'); g.setAttribute('opacity',snapped?.6:0);
+  if(snapped){ const R=S.diameter/2; g.setAttribute('x1',0); g.setAttribute('x2',0); g.setAttribute('y1',-R); g.setAttribute('y2',R); g.setAttribute('stroke-width',pxmm); }
+  render();
+});
+const endDrag=()=>{ if(drag){ drag=null; $('guide').setAttribute('opacity',0); } };
+stage.addEventListener('pointerup',endDrag); stage.addEventListener('pointercancel',endDrag);
+window.addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const o=sel(); if(!o) return;
+  const step=e.shiftKey?1:0.25, mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(mv){ e.preventDefault(); edit(q=>{ q.x+=mv[0]*step; q.y+=mv[1]*step; }); }
+  else if(e.key==='Escape'){ S.sel=-1; render(); }
+  else if((e.key==='Delete'||e.key==='Backspace')&&o.kind==='bar'){ S.objs.splice(S.sel,1); S.sel=-1; render(); }
+});
+window.addEventListener('resize',()=>render());
+
+/* ---------- export ---------- */
+function buildSVG(){
+  weldNow(); const it=S.welded; if(!it) return null;
+  const b=it.bounds, c=it.clone(NOINS); c.translate(new paper.Point(-b.x,-b.y));
+  const w=b.width.toFixed(3), h=b.height.toFixed(3);
+  const style=S.mode==='cut'?'fill="none" stroke="#000000" stroke-width="0.1"':'fill="#000000" stroke="none"';
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">\n<path d="${c.pathData}" fill-rule="evenodd" ${style}/>\n</svg>\n`;
+}
+let saver=null;
+try{ if(window.claude&&window.claude.use) window.claude.use('downloads').then(d=>{ saver=d; }).catch(()=>{}); }catch(e){}
+$('export').onclick=async()=>{
+  const svg=buildSVG(); if(!svg) return;
+  const name=(S.text.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'ornament')+'-'+S.mode+'.svg';
+  if(saver){ try{ await saver.save({filename:name,data:svg}); return; }catch(e){ if(e&&e.code&&/declin|cancel|abort/i.test(String(e.code))) return; } }
+  // a shared page can't start a download without the save feature: show the code and how to save it
+  if(window.top!==window.self){ showSvgPanel(svg,name); return; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+function showSvgPanel(svg,name){
+  $('svgText').value=svg; $('svgName').textContent=name; $('svgPanel').classList.remove('hide');
+  $('svgPanel').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+$('svgCopy').onclick=async()=>{ const t=$('svgText');
+  try{ await navigator.clipboard.writeText(t.value); $('svgCopy').textContent='Copied ✓'; }
+  catch(e){ t.focus(); t.select(); $('svgCopy').textContent='Selected: press Ctrl+C'; }
+  setTimeout(()=>$('svgCopy').textContent='Copy SVG code',2500); };
+$('svgClose').onclick=()=>$('svgPanel').classList.add('hide');
+$('copy').onclick=async()=>{ const svg=buildSVG(); if(!svg) return;
+  try{ await navigator.clipboard.writeText(svg); $('copy').textContent='Copied ✓'; }catch(e){ $('copy').textContent='Copy failed'; }
+  setTimeout(()=>$('copy').textContent='Copy SVG code',1500); };
+
+/* ---------- fonts ---------- */
+const fontUrl=f=>`fonts/${f.key}-${f.file.split('-')[1]}.ttf`;   // font files ship beside the page
+async function loadFont(f){
+  if(fonts[f.key]) return fonts[f.key];
+  const res=await fetch(fontUrl(f)); if(!res.ok) throw new Error('HTTP '+res.status);
+  fonts[f.key]=opentype.parse(await res.arrayBuffer()); drawTile(f); return fonts[f.key];
+}
+function drawTile(f){
+  const el=document.querySelector(`.tile[data-key="${f.key}"]`), font=fonts[f.key]; if(!el||!font) return;
+  const p=font.getPath('Emmanuel',0,0,100), b=p.getBoundingBox();
+  el.querySelector('svg').setAttribute('viewBox',`${b.x1-4} ${b.y1-4} ${b.x2-b.x1+8} ${b.y2-b.y1+8}`);
+  el.querySelector('path').setAttribute('d',p.toPathData(1)); el.classList.remove('loading');
+}
+function buildTiles(){
+  $('tiles').innerHTML=FONTS.map(f=>`<button class="tile loading" data-key="${f.key}"><svg><path/></svg><b>${f.name}</b><small>${f.note}</small></button>`).join('');
+  FONTS.forEach(drawTile);
+  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('on',t.dataset.key===S.fontKey));
+}
+async function pickFont(key){
+  const f=FONTS.find(x=>x.key===key); if(!f) return;
+  try{ $('fontMsg').textContent=''; await loadFont(f); }
+  catch(e){ $('fontMsg').textContent=`Could not load ${f.name}. Check your internet connection, or use your own font file.`; return; }
+  S.fontKey=key; curFont=fonts[key];
+  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('on',t.dataset.key===key));
+  changed('font');
+}
+$('tiles').addEventListener('click',e=>{ const t=e.target.closest('.tile'); if(t) pickFont(t.dataset.key); });
+$('fontBtn').onclick=()=>$('fontFile').click();
+$('fontFile').addEventListener('change',async e=>{
+  const file=e.target.files[0]; if(!file) return;
+  try{
+    const font=opentype.parse(await file.arrayBuffer()), key='own-'+Date.now();
+    fonts[key]=font; FONTS.push({key,name:file.name.replace(/\.[^.]+$/,''),note:'your font',own:true});
+    buildTiles(); pickFont(key);
+  }catch(err){ $('fontMsg').textContent='That file could not be read. Use a .ttf, .otf or .woff font (not .woff2).'; }
+  e.target.value='';
+});
+
+(async function init(){
+  restore();
+  if(!FONTS.some(f=>f.key===S.fontKey)) S.fontKey='pacifico';
+  buildTiles(); render();
+  await pickFont(S.fontKey);
+  if(!curFont) setStatus('warn','Font could not be loaded');
+  for(const f of FONTS){ if(!f.own) loadFont(f).catch(()=>{}); }
+})();
+</script>
+</body>
+</html>
